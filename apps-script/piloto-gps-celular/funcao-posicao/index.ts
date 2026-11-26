@@ -14,13 +14,16 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
   auth: { persistSession: false },
 });
 
+// Relê a tabela a cada minuto: trocar um token em config_gps vale sem republicar a função.
 let tokens: { envio: string; leitura: string } | null = null;
+let lidoEm = 0;
 async function carregarTokens() {
-  if (tokens) return tokens;
+  if (tokens && Date.now() - lidoEm < 60_000) return tokens;
   const { data, error } = await db.from("config_gps").select("nome, valor");
   if (error) throw error;
   const m = Object.fromEntries((data ?? []).map((r) => [r.nome, r.valor]));
   tokens = { envio: m.token_envio, leitura: m.token_leitura };
+  lidoEm = Date.now();
   return tokens;
 }
 
