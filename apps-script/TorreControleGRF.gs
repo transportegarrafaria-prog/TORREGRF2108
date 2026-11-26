@@ -783,7 +783,59 @@ function buscarEventosPlaca_(placa, transportadora, contexto) {
     }
   }
 
+  // Nenhuma conta do Eclipse respondeu: tenta o celular do motorista.
+  var celular = buscarEventosCelular_(placa);
+  if (celular.ok) return celular;
+
   return { ok: false, eventos: [], erro: ultimoErro };
+}
+
+/**
+ * PILOTO — GPS PELO CELULAR DO MOTORISTA (app Traccar Client).
+ *
+ * Usado só quando a placa não responde em nenhuma conta do Eclipse. As
+ * posições ficam no projeto Supabase "GRF-Monitoramento-GPS" (separado do
+ * Portal) e chegam aqui no mesmo formato dos eventos do Eclipse, então
+ * saída, chegada no PA, parada e mapa funcionam sem mudar mais nada.
+ *
+ * Fica DESLIGADO enquanto CELULAR_GPS_URL e CELULAR_GPS_TOKEN não estiverem
+ * nas Propriedades do script.
+ */
+function buscarEventosCelular_(placa) {
+  var props = PropertiesService.getScriptProperties();
+  var base = String(props.getProperty("CELULAR_GPS_URL") || "").trim().replace(/\/+$/, "");
+  var token = String(props.getProperty("CELULAR_GPS_TOKEN") || "").trim();
+  if (!base || !token) return { ok: false, eventos: [], erro: "" };
+
+  var alvo = normalizarPlaca_(placa);
+  try {
+    var resp = UrlFetchApp.fetch(base + "/" + token + "?horas=36&placas=" + encodeURIComponent(alvo),
+      { muteHttpExceptions: true });
+    if (resp.getResponseCode() !== 200) return { ok: false, eventos: [], erro: "Celular: HTTP " + resp.getResponseCode() };
+    var obj = JSON.parse(resp.getContentText());
+    var lista = (obj && obj.posicoes && obj.posicoes[alvo]) || [];
+    var convertidos = lista.map(function(p) {
+      var d = new Date(p.registrado_em);
+      var vel = p.velocidade_kmh === null || p.velocidade_kmh === undefined ? null : Number(p.velocidade_kmh);
+      var andando = (vel !== null && vel > GPS_STOP_SPEED_KMH) || p.em_movimento === true;
+      return {
+        Timestamp_date: Utilities.formatDate(d, GPS_TZ, "yyyy/MM/dd"),
+        Timestamp_time: Utilities.formatDate(d, GPS_TZ, "HH:mm:ss"),
+        GPSPoint_lat: p.lat,
+        GPSPoint_lon: p.lon,
+        Speed: vel === null ? "" : vel,
+        // "(celular)" no status mostra na planilha de onde veio a posição
+        StatusCode_desc: andando ? "Em Movimento (celular)" : "Parado (celular)",
+        Geozone: "",
+        Address: ""
+      };
+    });
+    var eventos = eventosDoJson_({ EventData: convertidos });
+    if (!eventos.length) return { ok: false, eventos: [], erro: "" };
+    return { ok: true, eventos: eventos, contaKey: "celular", contaNome: "Celular (Traccar)" };
+  } catch (e) {
+    return { ok: false, eventos: [], erro: "Celular: " + e.message };
+  }
 }
 
 

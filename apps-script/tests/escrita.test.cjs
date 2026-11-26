@@ -151,8 +151,18 @@ global.Utilities = {
     return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
   },
 };
+// Posições do celular (piloto Traccar), por placa, no formato da função "posicao".
+const CELULAR = {};
 global.UrlFetchApp = {
   fetch: (url) => {
+    if (url.indexOf("/posicao/") !== -1) {
+      const pl = decodeURIComponent((url.match(/placas=([^&]+)/) || [])[1] || "");
+      return {
+        getResponseCode: () => (url.indexOf("/posicao/LEITURA?") !== -1 ? 200 : 401),
+        getContentText: () => JSON.stringify({ ok: true, posicoes: { [pl]: CELULAR[pl] || [] } }),
+        getAllHeaders: () => ({}),
+      };
+    }
     const placa = (url.match(/unitID=([a-z0-9]+)/i) || [])[1] || "";
     const evs = LOGS[placa.toUpperCase()] || [];
     return {
@@ -370,6 +380,41 @@ console.log("\n7.1) Correção na Programação chega no Histórico na rodada se
   atualizarMonitoramentoGPS();
   LOGS.KAA1A11 = logOriginal;
   ok("sem correção manual, saída registrada não some do Histórico", H("KAA1A11")[6] === "Sim", H("KAA1A11")[6]);
+}
+
+console.log("\n7.2) Piloto GPS pelo celular: placa sem Eclipse");
+{
+  // Mesmo trajeto do KAA1A11 (na base, sai 05:30, segue viagem), mas vindo do
+  // celular: horário em ISO/UTC, velocidade em km/h, sem Geozone nem endereço.
+  const iso = (d, h, m) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m, 0).toISOString();
+  const pos = (d, h, m, lugar, vel) => ({ registrado_em: iso(d, h, m), lat: lugar.lat, lon: lugar.lon,
+    velocidade_kmh: vel, em_movimento: vel > 3 });
+  CELULAR.KCE1L11 = [
+    pos(D25, 22, 0, BASE, 0), pos(D26, 2, 0, BASE, 0), pos(D26, 5, 0, BASE, 0),
+    pos(D26, 5, 30, ESTRADA, 62), pos(D26, 6, 0, { lat: -22.5, lon: -43.7 }, 68),
+  ];
+
+  // sem as Propriedades o piloto fica desligado
+  montarPlanilha([linhaVazia("KCE1L11", "PETROPOLIS")]);
+  atualizarMonitoramentoGPS();
+  ok("desligado sem CELULAR_GPS_URL: não inventa saída", cel(2, "Saiu?") !== "Sim", cel(2, "Saiu?"));
+
+  props.set("CELULAR_GPS_URL", "https://exemplo.supabase.co/functions/v1/posicao/");
+  props.set("CELULAR_GPS_TOKEN", "LEITURA");
+  montarPlanilha([linhaVazia("KCE1L11", "PETROPOLIS"), linhaVazia("KAA1A11", "PETROPOLIS")]);
+  atualizarMonitoramentoGPS();
+  ok("saída detectada pelo celular (05:30)", cel(2, "Saiu?") === "Sim" && cel(2, "Hora Saída") === "05:30",
+    `${cel(2, "Saiu?")} ${cel(2, "Hora Saída")}`);
+  ok("status mostra que veio do celular", String(cel(2, "Status GPS")).indexOf("(celular)") !== -1, cel(2, "Status GPS"));
+  ok("placa do Eclipse continua vindo do Eclipse", cel(3, "Hora Saída") === "05:30" &&
+    String(cel(3, "Status GPS")).indexOf("celular") === -1, cel(3, "Status GPS"));
+
+  // token errado: não quebra a rodada, só não acha posição
+  props.set("CELULAR_GPS_TOKEN", "ERRADO");
+  montarPlanilha([linhaVazia("KCE1L11", "PETROPOLIS")]);
+  atualizarMonitoramentoGPS();
+  ok("token errado não quebra a rodada", cel(2, "Saiu?") !== "Sim", cel(2, "Saiu?"));
+  props.delete("CELULAR_GPS_URL"); props.delete("CELULAR_GPS_TOKEN");
 }
 
 console.log("\n8) Histórico grande: linhas antigas intocadas e custo limitado à janela");
