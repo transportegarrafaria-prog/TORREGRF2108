@@ -115,7 +115,8 @@ var TRANSBORDOS = [
   { nome: "Lagos",           destino: ["lagos", "sao pedro", "cabo frio", "aldeia"], lat: -22.83871, lon: -42.14206, raio: 400 },
   { nome: "Campos",          destino: ["campos", "goytacaz"],            lat: -21.71256, lon: -41.30403, raio: 400 },
   { nome: "Duque de Caxias", destino: ["duque de caxias", "caxias"],     lat: -22.68071, lon: -43.29568, raio: 400 },
-  { nome: "Angra",           destino: ["angra"],                         lat: -22.99707, lon: -44.23958, raio: 400 }
+  { nome: "Angra",           destino: ["angra"],                         lat: -22.99707, lon: -44.23958, raio: 400 },
+  { nome: "Olaria",          destino: ["Olaria"],        lat: -22.83826, lon: -43.26150, raio: 400},
 ];
 
 // Horário-limite de saída por destino — sempre a partir da GRF.
@@ -126,7 +127,7 @@ var HORARIO_LIMITE = [
   { match: ["barra mansa"],                               limite: "04:00" },
   { match: ["petropolis", "sapucaia"],                    limite: "06:00" },
   { match: ["tres rios", "paraiba do sul"],               limite: "07:00" },
-  { match: ["rio de janeiro", "penha", "caxias", "duque de caxias"], limite: "03:00" }
+  { match: ["rio de janeiro", "penha", "caxias", "duque de caxias","olaria"], limite: "03:00" }
 ];
 var HORARIO_LIMITE_PADRAO = "06:00";
 
