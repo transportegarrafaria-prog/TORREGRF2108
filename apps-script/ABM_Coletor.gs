@@ -11,12 +11,13 @@
  *   ABM_PASS  = sua senha
  *   ABM_HORAS_SEM_SINAL = 6   (opcional; acima disso marca "SEM SINAL")
  *
- * Campos do formulário de login confirmados: _token, email, password.
+ * ATENÇÃO: os nomes dos campos do formulário de login (LOGIN_FIELDS)
+ * são suposição — confirme na tela de login da ABM antes de rodar.
  */
 
 const ABM_BASE = 'https://ssl.m3risk.com.br';
 const ABM_ABA = 'ABM';
-const LOGIN_FIELDS = { user: 'email', pass: 'password' };
+const LOGIN_FIELDS = { user: 'email', pass: 'password' }; // <- conferir
 
 function coletarABM() {
   const props = PropertiesService.getScriptProperties();
