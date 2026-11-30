@@ -60,7 +60,10 @@ function enviarABMParaTorre_(porPlaca) {
   var props = PropertiesService.getScriptProperties();
   var base = String(props.getProperty("CELULAR_GPS_URL") || "").trim().replace(/\/+$/, "");
   var token = String(props.getProperty("CELULAR_GPS_TOKEN_ENVIO") || "").trim();
-  if (!base || !token) return { enviados: 0, motivo: "desligado" };
+  if (!base || !token) {
+    Logger.log("ABM → torre: DESLIGADO — falta " + (!base ? "CELULAR_GPS_URL" : "CELULAR_GPS_TOKEN_ENVIO") + " nas Propriedades do script");
+    return { enviados: 0, motivo: "desligado" };
+  }
 
   var locs = montarEnvioABM_(porPlaca, abmPlacasProgramadas_(), new Date());
   if (!locs.length) { Logger.log("ABM → torre: nenhuma placa programada com posição recente"); return { enviados: 0 }; }
