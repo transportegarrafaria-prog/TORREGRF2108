@@ -163,6 +163,10 @@ function abmBuscarUltimaPosicao_() {
 
 /* ---------- ETAPA 1: diagnóstico ---------- */
 
+function abmTrecho_(txt, idx, antes, depois) {
+  return String(txt).slice(Math.max(0, idx - antes), idx + depois).replace(/\s+/g, " ");
+}
+
 /** Rode no editor do Apps Script e mande o log (Execução > Registro). */
 function testeABM() {
   var cfg = abmConfig_();
@@ -172,25 +176,57 @@ function testeABM() {
   var s = abmLogin_(cfg);
   Logger.log("LOGIN: " + (s.ok ? "OK" : "FALHOU — " + s.erro));
   Logger.log("  " + (s.diag || ""));
-  Logger.log("  cookies recebidos: " + Object.keys(s.cookies || {}).join(", "));
   if (!s.ok) return;
-  CacheService.getScriptCache().put(ABM_CACHE_COOKIES, JSON.stringify(s.cookies), 45 * 60);
+  var pote = s.cookies;
 
-  var r = abmBuscarUltimaPosicao_();
-  Logger.log("MAPA: HTTP " + r.codigo + (r.ok ? " (JSON ok)" : " — " + (r.erro || "resposta não é JSON")));
-  var d = r.dados;
-  if (d !== null && d !== undefined) {
-    var lista = Array.isArray(d) ? d : (d.data || d.dados || d.veiculos || d.posicoes || null);
-    Logger.log("  tipo: " + (Array.isArray(d) ? "lista" : "objeto com chaves [" + Object.keys(d).join(", ") + "]"));
-    if (Array.isArray(lista)) {
-      Logger.log("  veículos: " + lista.length);
-      Logger.log("  campos do 1º: " + Object.keys(lista[0] || {}).join(", "));
-      Logger.log("  exemplo 1: " + JSON.stringify(lista[0]).slice(0, 800));
-      if (lista[1]) Logger.log("  exemplo 2: " + JSON.stringify(lista[1]).slice(0, 800));
-    } else {
-      Logger.log("  início: " + JSON.stringify(d).slice(0, 1500));
+  // 1) página do mapa: de onde o site chama buscaultimaposicao e com quais parâmetros
+  var paginas = ["/map", "/mapa", "/home", "/"];
+  var csrf = "";
+  for (var i = 0; i < paginas.length; i++) {
+    var rp = UrlFetchApp.fetch(cfg.base + paginas[i], {
+      method: "get", followRedirects: false, muteHttpExceptions: true, headers: abmCabecalhos_(pote)
+    });
+    abmJuntarCookies_(pote, rp);
+    var html = rp.getContentText();
+    Logger.log("PÁGINA " + paginas[i] + ": HTTP " + rp.getResponseCode() + ", " + html.length + " caracteres" +
+      (abmLocal_(rp) ? ", vai para " + abmLocal_(rp) : "") + (abmEhTelaDeLogin_(html) ? " (TELA DE LOGIN!)" : ""));
+    var mc = html.match(/<meta[^>]+name=["']csrf-token["'][^>]+content=["']([^"']+)["']/i);
+    if (mc) csrf = mc[1];
+    var re = /buscaultimaposicao/ig, achou = 0, m;
+    while ((m = re.exec(html)) && achou < 3) {
+      Logger.log("  trecho " + (++achou) + ": " + abmTrecho_(html, m.index, 300, 500));
     }
-  } else {
-    Logger.log("  início da resposta: " + String(r.texto || "").slice(0, 800));
+    // scripts externos da página (o JS do mapa costuma ficar num .js separado)
+    var scripts = html.match(/<script[^>]+src=["'][^"']+["']/ig) || [];
+    scripts.forEach(function(tag) {
+      var src = tag.replace(/.*src=["']([^"']+)["'].*/i, "$1");
+      if (/jquery|bootstrap|google|gstatic|cdn|analytics|vendor/i.test(src)) return;
+      var url = src.indexOf("http") === 0 ? src : cfg.base + (src.charAt(0) === "/" ? "" : "/") + src;
+      if (url.indexOf(cfg.base) !== 0) return;
+      try {
+        var js = UrlFetchApp.fetch(url, { method: "get", muteHttpExceptions: true, headers: abmCabecalhos_(pote) }).getContentText();
+        var k = js.search(/buscaultimaposicao/i);
+        if (k >= 0) { achou++; Logger.log("  no arquivo " + src + ": " + abmTrecho_(js, k, 300, 500)); }
+      } catch (e) {}
+    });
+    if (achou) break;
   }
+
+  // 2) tenta o endereço de jeitos diferentes e mostra o que cada um devolve
+  var xsrf = pote["XSRF-TOKEN"] ? decodeURIComponent(pote["XSRF-TOKEN"]) : "";
+  var base = { "Accept": "application/json, text/javascript, */*; q=0.01", "X-Requested-With": "XMLHttpRequest",
+               "X-XSRF-TOKEN": xsrf, "Referer": cfg.base + "/map" };
+  if (csrf) base["X-CSRF-TOKEN"] = csrf;
+  var jeitos = [
+    { nome: "GET", o: { method: "get" } },
+    { nome: "POST vazio", o: { method: "post", payload: { _token: csrf } } },
+  ];
+  jeitos.forEach(function(j) {
+    var o = { followRedirects: false, muteHttpExceptions: true, headers: abmCabecalhos_(pote, base) };
+    for (var k in j.o) o[k] = j.o[k];
+    var r = UrlFetchApp.fetch(cfg.base + "/map/buscaultimaposicao", o);
+    var t = r.getContentText();
+    Logger.log("MAPA (" + j.nome + "): HTTP " + r.getResponseCode() + ", " + t.length + " caracteres" +
+      (abmLocal_(r) ? ", vai para " + abmLocal_(r) : "") + (t ? " — início: " + t.slice(0, 600).replace(/\s+/g, " ") : ""));
+  });
 }

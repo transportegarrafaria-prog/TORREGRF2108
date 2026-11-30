@@ -36,6 +36,10 @@ const ctx = {
         return resp(302, "", { Location: "https://ssl.m3risk.com.br/login", "Set-Cookie": "laravel_session=anon2; path=/" });
       }
       if (u === "/home") return cookieDe(o.headers) === sessaoValida ? resp(200, "<h1>Painel</h1>") : resp(302, "", { Location: "/login" });
+      if (u === "/map") return cookieDe(o.headers) === sessaoValida
+        ? resp(200, '<meta name="csrf-token" content="CS1"><script src="/js/mapa.js"></script>')
+        : resp(302, "", { Location: "/login" });
+      if (u === "/js/mapa.js") return resp(200, "function x(){ $.post('/map/buscaultimaposicao', {cliente: 7}, desenhar); }");
       if (u === "/map/buscaultimaposicao") {
         if (cookieDe(o.headers) !== sessaoValida) return resp(302, "", { Location: "https://ssl.m3risk.com.br/login" });
         assert.equal(o.headers["X-XSRF-TOKEN"], "x2=");
@@ -53,15 +57,19 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "ABM_Coletor.gs"), "u
 ctx.testeABM();
 const log = logs.join("\n");
 assert.match(log, /LOGIN: OK/);
-assert.match(log, /MAPA: HTTP 200 \(JSON ok\)/);
-assert.match(log, /veículos: 2/);
-assert.match(log, /campos do 1º: placa, lat, lng, data/);
+assert.match(log, /PÁGINA \/map: HTTP 200/);
+assert.match(log, /no arquivo \/js\/mapa.js: .*\$\.post\('\/map\/buscaultimaposicao', \{cliente: 7\}/);
+assert.match(log, /MAPA \(GET\): HTTP 200, \d+ caracteres — início: \[\{"placa":"HKR0124"/);
+assert.match(log, /MAPA \(POST vazio\): HTTP 200/);
 assert.ok(!log.includes("certa"), "a senha não pode aparecer no log");
 console.log("1 ok — login + mapa\n" + log.split("\n").map((l) => "   | " + l).join("\n"));
 
 // 2. sessão em cache, depois o servidor derruba a sessão -> relogin automático
-chamadas = [];
 let r = ctx.abmBuscarUltimaPosicao_();
+assert.ok(r.ok);
+assert.equal(r.dados.length, 2);
+chamadas = [];
+r = ctx.abmBuscarUltimaPosicao_();
 assert.ok(r.ok); assert.deepEqual(chamadas, ["GET /map/buscaultimaposicao"]);
 sessaoValida = "outra"; chamadas = [];
 r = ctx.abmBuscarUltimaPosicao_();
