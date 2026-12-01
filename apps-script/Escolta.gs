@@ -61,9 +61,13 @@ function escVisitas_(pontos, ponto) {
     }
   });
   if (atual) visitas.push(atual);
+  // Parou de verdade = duas posições ou mais DENTRO do ponto, com 5 min ou
+  // mais entre a primeira e a última. Com a ABM mandando a cada 5 min, quem
+  // só passa pela rodovia às vezes cai com UMA posição dentro do raio — isso
+  // não é espera. Quem chegou e continua lá (sem saída ainda) só entra quando
+  // a segunda posição confirmar.
   return visitas.filter(function(v) {
-    var fim = v.saida || v.ultimaDentro;
-    return v.saida === null || (fim - v.chegada) / 60000 >= ESCOLTA_MIN_PERMANENCIA;
+    return (v.ultimaDentro - v.chegada) / 60000 >= ESCOLTA_MIN_PERMANENCIA;
   });
 }
 
@@ -126,6 +130,22 @@ function atualizarEscolta() {
     idx[d + "|" + escPlaca_(r[1])] = i;
   });
 
+  // As linhas de HOJE são refeitas a cada rodada (corrige sozinho o que
+  // mudou de regra ou de posição); as dos dias anteriores ficam como estão.
+  var hojeTxt = escDia_(agora);
+  var totalAntes = linhas.length;
+  var antigas = {};
+  linhas = linhas.filter(function(r) {
+    var d = escEhData_(r[0]) ? escDia_(r[0]) : String(r[0]);
+    if (d === hojeTxt) { antigas[escPlaca_(r[1])] = true; return false; }
+    return true;
+  });
+  idx = {};
+  linhas.forEach(function(r, i) {
+    var d = escEhData_(r[0]) ? escDia_(r[0]) : String(r[0]);
+    idx[d + "|" + escPlaca_(r[1])] = i;
+  });
+
   var novas = 0, atualizadas = 0, alertas = [];
   placas.forEach(function(placa) {
     var pts = (posicoes[placa] || []).filter(function(p) { return p.t >= ini; });
@@ -142,10 +162,12 @@ function atualizarEscolta() {
     var linha = [dados.data, placa, dados.rota, dados.transportadora, v.chegada, v.saida || "",
                  espera, situacao, v.ultimaDentro, agora];
     var k = dados.data + "|" + placa;
-    if (k in idx) { linhas[idx[k]] = linha; atualizadas++; }
-    else { idx[k] = linhas.length; linhas.push(linha); novas++; }
+    if (k in idx) linhas[idx[k]] = linha;
+    else { idx[k] = linhas.length; linhas.push(linha); }
+    if (antigas[placa]) atualizadas++; else novas++;
   });
 
+  if (totalAntes > linhas.length) sh.getRange(2, 1, totalAntes, ESCOLTA_CAB.length).clearContent();
   if (linhas.length) {
     sh.getRange(2, 1, linhas.length, ESCOLTA_CAB.length).setValues(linhas);
     sh.getRange(2, 5, linhas.length, 2).setNumberFormat("dd/MM HH:mm");

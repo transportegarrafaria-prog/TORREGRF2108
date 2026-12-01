@@ -14,6 +14,8 @@ const hist = {
   BBB2B22: [ { ...longe, t: min(40) }, { ...perto(0), t: min(30) }, { ...perto(0.0005), t: min(5) } ],
   // só passou pela pista (1 ponto dentro, 2 min) -> não conta
   CCC3C33: [ { ...longe, t: min(12) }, { ...perto(0), t: min(10) }, { ...longe, t: min(8) } ],
+  // 1 posição dentro e a seguinte 5 min depois já fora: passou pela pista
+  FFF6F66: [ { ...longe, t: min(20) }, { ...perto(0), t: min(15) }, { ...longe, t: min(10) } ],
   // esperando há 90 min -> Aguardando + ALERTA
   DDD4D44: [ { ...perto(0), t: min(90) }, { ...perto(0.0002), t: min(1) } ],
   // não está na Programação de hoje
@@ -22,7 +24,7 @@ const hist = {
 const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
 const ontem = new Date(hoje); ontem.setDate(ontem.getDate() - 1);
 const prog = [["Data", "Placa", "Rota", "Transp"], [hoje, "AAA1A11 ", "OLARIA", "T1"], [hoje, "BBB2B22 [ZZZ9Z99]", "PENHA", "T2"],
-  [hoje, "CCC3C33", "CAXIAS", "T3"], [hoje, "DDD4D44", "OLARIA", "T1"], [ontem, "EEE5E55", "OLARIA", "T1"]];
+  [hoje, "CCC3C33", "CAXIAS", "T3"], [hoje, "DDD4D44", "OLARIA", "T1"], [hoje, "FFF6F66", "OLARIA", "T1"], [ontem, "EEE5E55", "OLARIA", "T1"]];
 const escolta = [];
 const logs = [];
 let pedidos = [];
@@ -32,6 +34,7 @@ const sheet = (m) => ({
     getValues: () => m.slice(r - 1, r - 1 + nr).map((x) => x.slice(c - 1, c - 1 + nc)),
     setValues: (v) => { v.forEach((row, i) => { m[r - 1 + i] = row.slice(); }); return { setFontWeight() {} }; },
     setNumberFormat: () => {}, setFontWeight: () => {},
+    clearContent: () => { for (let i = r - 1; i < r - 1 + nr && i < m.length; i++) m[i] = m[i].map(() => ""); },
   }),
 });
 const ctx = {
@@ -63,10 +66,23 @@ console.log("1 ok — chegada, liberação, espera e alertas\n   " + logs.at(-1)
 // segunda rodada: BBB2B22 foi liberado -> atualiza a mesma linha, não duplica
 hist.BBB2B22.push({ ...longe, t: min(0) });
 ctx.atualizarEscolta();
-assert.equal(escolta.length, 4);
+assert.equal(escolta.filter((r) => r[1]).length, 4);
 const b = escolta.find((r) => r[1] === "BBB2B22");
 assert.equal(b[7], "Liberado"); assert.equal(b[6], 30);
 console.log("2 ok — liberação atualiza a linha sem duplicar");
+
+// linha falsa de hoje gravada pela regra antiga (passou pela pista) some na rodada seguinte;
+// linha de outro dia fica intacta
+const ontemTxt = ctx.Utilities.formatDate(ontem);
+escolta.push([ctx.Utilities.formatDate(hoje), "FFF6F66", "OLARIA", "T1", new Date(), new Date(), 5, "Liberado", new Date(), new Date()]);
+escolta.push([ontemTxt, "ZZZ0Z00", "OLARIA", "T9", new Date(), new Date(), 40, "Liberado", new Date(), new Date()]);
+ctx.atualizarEscolta();
+const vivas = escolta.slice(1).filter((r) => r[1]);
+assert.deepEqual(vivas.map((r) => r[1]).sort(), ["AAA1A11", "BBB2B22", "DDD4D44", "ZZZ0Z00"]);
+assert.ok(!vivas.some((r) => r[1] === "FFF6F66"), "quem só passou pela pista não fica");
+// tira a linha de ontem para o resto do teste continuar igual
+escolta.splice(escolta.findIndex((r) => r[1] === "ZZZ0Z00"), 1);
+console.log("2b ok — passagem pela pista não conta e a linha falsa de hoje é removida");
 
 const res = ctx.resumoEscolta();
 assert.deepEqual({ ...res }, { liberacoes: 2, mediaMin: 55, maiorMin: 80, acimaDoLimite: 1 });
