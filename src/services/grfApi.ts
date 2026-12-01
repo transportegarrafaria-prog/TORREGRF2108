@@ -89,6 +89,46 @@ export interface GrfHistorico {
   veiculos?: GrfHistoricoRanking[] | null;
 }
 
+/** Uma passagem pelo ponto de espera da escolta (aba "Escolta"). */
+export interface GrfEscoltaItem {
+  data?: string | null;
+  placa?: string | null;
+  rota?: string | null;
+  transportadora?: string | null;
+  chegada?: string | null;
+  saida?: string | null;
+  esperaMin?: number | null;
+  aguardando?: boolean | null;
+  alerta?: boolean | null;
+}
+
+export interface GrfEscoltaTransportadora {
+  nome?: string | null;
+  liberacoes?: number | null;
+  mediaMin?: number | null;
+  maiorMin?: number | null;
+  acimaDoLimite?: number | null;
+}
+
+export interface GrfEscolta {
+  ponto?: {
+    nome?: string | null;
+    lat?: number | null;
+    lon?: number | null;
+    raio?: number | null;
+  } | null;
+  limiteMin?: number | null;
+  hoje?: GrfEscoltaItem[] | null;
+  resumo?: {
+    dias?: number | null;
+    liberacoes?: number | null;
+    mediaMin?: number | null;
+    maiorMin?: number | null;
+    acimaDoLimite?: number | null;
+    transportadoras?: GrfEscoltaTransportadora[] | null;
+  } | null;
+}
+
 export interface GrfPayload {
   ok?: boolean;
   servidor?: string | null;
@@ -104,6 +144,8 @@ export interface GrfPayload {
   monitoramento?: GrfMonitoramento[] | null;
   operacao?: GrfOperacao[] | null;
   historico?: GrfHistorico | null;
+  /** Ponto de espera da escolta — ausente em versões antigas do script. */
+  escolta?: GrfEscolta | null;
 }
 
 export async function fetchGrfPayload(signal?: AbortSignal): Promise<GrfPayload> {

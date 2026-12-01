@@ -1772,7 +1772,8 @@ function doGet(e) {
       dataOperacional: prog.dataAlvo,
       monitoramento: monitoramento,
       operacao: montarOperacaoDaProgramacao_(prog, monitoramento),
-      historico: montarHistoricoIndicador_(dias)
+      historico: montarHistoricoIndicador_(dias),
+      escolta: (function() { try { return typeof lerEscoltaPainel_ === "function" ? lerEscoltaPainel_() : null; } catch (x) { return null; } })()
     };
   } catch (err) {
     payload = { ok: false, servidor: new Date().toISOString(), erro: err.message };

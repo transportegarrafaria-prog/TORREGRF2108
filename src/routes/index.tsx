@@ -17,6 +17,7 @@ import {
   PieChart,
   History,
   Timer,
+  ShieldCheck,
   X,
 } from "lucide-react";
 
@@ -29,6 +30,7 @@ import { FleetStatusChart } from "@/components/dashboard/FleetStatusChart";
 import { DepartureSlaChart } from "@/components/dashboard/DepartureSlaChart";
 import { LiveOperationTable } from "@/components/dashboard/LiveOperationTable";
 import { TransshipmentPanel } from "@/components/dashboard/TransshipmentPanel";
+import { EscortWaitPanel } from "@/components/dashboard/EscortWaitPanel";
 import { RouteDepartureChart } from "@/components/dashboard/RouteDepartureChart";
 import { DepartureDelayRanking } from "@/components/dashboard/DepartureDelayRanking";
 import { OperationalTimeline } from "@/components/dashboard/OperationalTimeline";
@@ -330,6 +332,14 @@ function TorreDeControle() {
               <RouteDepartureChart vehicles={vehicles} />
             </Panel>
           </div>
+
+          <Panel
+            title="Ponto de espera da escolta"
+            subtitle={`Chegada, liberação e tempo de espera · alerta acima de ${live.escolta?.limiteMin ?? 60} min`}
+            icon={<ShieldCheck className="size-4" />}
+          >
+            <EscortWaitPanel escolta={live.escolta} transportadoraFiltro={filters.transportadora} />
+          </Panel>
 
           <Panel
             title="Quem mais atrasa para sair"

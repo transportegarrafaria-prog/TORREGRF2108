@@ -71,3 +71,13 @@ console.log("2 ok — liberação atualiza a linha sem duplicar");
 const res = ctx.resumoEscolta();
 assert.deepEqual({ ...res }, { liberacoes: 2, mediaMin: 55, maiorMin: 80, acimaDoLimite: 1 });
 console.log("3 ok — indicador: " + logs.at(-1) + "\nTODOS OS TESTES DA ESCOLTA OK");
+
+// painel: hoje + indicador
+const painel = ctx.lerEscoltaPainel_();
+assert.equal(painel.hoje.length, 3);
+assert.equal(painel.hoje[0].placa, "DDD4D44");          // aguardando e maior espera primeiro
+assert.equal(painel.hoje[0].aguardando, true); assert.equal(painel.hoje[0].alerta, true);
+assert.equal(painel.resumo.liberacoes, 2); assert.equal(painel.resumo.mediaMin, 55);
+assert.equal(JSON.stringify(painel.resumo.transportadoras.map((t) => [t.nome, t.mediaMin])), JSON.stringify([["T1", 80], ["T2", 30]]));
+JSON.stringify(painel); // serializável para o doGet
+console.log("4 ok — dados do painel (hoje + indicador por transportadora)");

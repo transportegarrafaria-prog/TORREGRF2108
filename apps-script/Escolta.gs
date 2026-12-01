@@ -180,3 +180,57 @@ function instalarGatilhoEscolta() {
     .forEach(function(t) { ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger("atualizarEscolta").timeBased().everyMinutes(10).create();
 }
+
+/**
+ * Para o painel (chamado pelo doGet da torre, protegido por try/catch).
+ * Esperas de hoje + indicador dos últimos `dias` dias.
+ */
+function lerEscoltaPainel_(dias) {
+  dias = dias || 30;
+  var sh = SpreadsheetApp.getActive().getSheetByName(ESCOLTA_ABA);
+  var base = { ponto: ESCOLTA_PONTO, limiteMin: ESCOLTA_ALERTA_MIN, hoje: [], resumo: null };
+  if (!sh || sh.getLastRow() < 2) return base;
+  var agora = new Date();
+  var hoje = escDia_(agora);
+  var corte = new Date(agora.getTime() - dias * 86400000);
+  var iso = function(v) { return escEhData_(v) ? v.toISOString() : null; };
+  var linhas = sh.getRange(2, 1, sh.getLastRow() - 1, ESCOLTA_CAB.length).getValues();
+
+  var periodo = [], porTransp = {};
+  linhas.forEach(function(r) {
+    var dia = escEhData_(r[0]) ? escDia_(r[0]) : String(r[0]);
+    var chegada = escEhData_(r[4]) ? r[4] : null;
+    if (!chegada) return;
+    var saida = escEhData_(r[5]) ? r[5] : null;
+    var espera = saida ? Math.round((saida - chegada) / 60000) : Math.round((agora - chegada) / 60000);
+    var item = {
+      data: dia, placa: escPlaca_(r[1]), rota: String(r[2] || ""), transportadora: String(r[3] || ""),
+      chegada: iso(chegada), saida: iso(saida), esperaMin: espera,
+      aguardando: !saida, alerta: espera > ESCOLTA_ALERTA_MIN
+    };
+    if (dia === hoje) base.hoje.push(item);
+    if (saida && chegada >= corte) {
+      periodo.push(espera);
+      var t = item.transportadora || "—";
+      var g = porTransp[t] || (porTransp[t] = { nome: t, liberacoes: 0, soma: 0, maiorMin: 0, acimaDoLimite: 0 });
+      g.liberacoes++; g.soma += espera; g.maiorMin = Math.max(g.maiorMin, espera);
+      if (espera > ESCOLTA_ALERTA_MIN) g.acimaDoLimite++;
+    }
+  });
+  base.hoje.sort(function(a, b) { return (b.aguardando - a.aguardando) || (b.esperaMin - a.esperaMin); });
+  if (periodo.length) {
+    var soma = periodo.reduce(function(a, b) { return a + b; }, 0);
+    base.resumo = {
+      dias: dias, liberacoes: periodo.length,
+      mediaMin: Math.round(soma / periodo.length),
+      maiorMin: Math.max.apply(null, periodo),
+      acimaDoLimite: periodo.filter(function(e) { return e > ESCOLTA_ALERTA_MIN; }).length,
+      transportadoras: Object.keys(porTransp).map(function(k) {
+        var g = porTransp[k];
+        return { nome: g.nome, liberacoes: g.liberacoes, mediaMin: Math.round(g.soma / g.liberacoes),
+                 maiorMin: g.maiorMin, acimaDoLimite: g.acimaDoLimite };
+      }).sort(function(a, b) { return b.mediaMin - a.mediaMin; })
+    };
+  }
+  return base;
+}
