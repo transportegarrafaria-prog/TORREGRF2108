@@ -151,8 +151,18 @@ global.Utilities = {
     return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
   },
 };
+// Posições do celular (piloto Traccar), por placa, no formato da função "posicao".
+const CELULAR = {};
 global.UrlFetchApp = {
   fetch: (url) => {
+    if (url.indexOf("/posicao/") !== -1) {
+      const pl = decodeURIComponent((url.match(/placas=([^&]+)/) || [])[1] || "");
+      return {
+        getResponseCode: () => (url.indexOf("/posicao/LEITURA?") !== -1 ? 200 : 401),
+        getContentText: () => JSON.stringify({ ok: true, posicoes: { [pl]: CELULAR[pl] || [] } }),
+        getAllHeaders: () => ({}),
+      };
+    }
     const placa = (url.match(/unitID=([a-z0-9]+)/i) || [])[1] || "";
     const evs = LOGS[placa.toUpperCase()] || [];
     return {
@@ -164,6 +174,15 @@ global.UrlFetchApp = {
 };
 global.ScriptApp = { getProjectTriggers: () => [] };
 global.ContentService = { createTextOutput: (t) => ({ setMimeType: () => t }), MimeType: { JSON: "json" } };
+
+// RELÓGIO FIXO. O ranking corta a janela de 30 dias com new Date() e o
+// fixture é de 26/08/2026: sem fixar, o teste quebrava sozinho 30 dias depois.
+const AGORA = new Date(2026, 7, 27, 0, 0, 0).getTime();
+const DateReal = Date;
+global.Date = class extends DateReal {
+  constructor() { super(...(arguments.length ? arguments : [AGORA])); }
+  static now() { return AGORA; }
+};
 
 vm.runInThisContext(fs.readFileSync(path.join(__dirname, "..", "TorreControleGRF.gs"), "utf8"));
 
@@ -318,6 +337,84 @@ console.log("\n7) Horário-limite errado na planilha é corrigido pela tabela do
   atualizarMonitoramentoGPS();
   ok("mudou a tabela -> a planilha acompanha", cel(2, "Horário-Limite") === "02:30", cel(2, "Horário-Limite"));
   HORARIO_LIMITE.find((h) => h.match.includes("angra")).limite = original;
+}
+
+console.log("\n7.1) Correção na Programação chega no Histórico na rodada seguinte");
+{
+  const H = (placa) => histSheet.matriz.slice(1).find((r) => r[1] === placa);
+  const hora = (r) => String(r[7] == null ? "" : r[7]).replace(/^'/, "");
+
+  // hora corrigida
+  montarPlanilha([linhaVazia("KAA1A11", "PETROPOLIS")]);
+  atualizarMonitoramentoGPS();
+  progSheet.matriz[1][C["Hora Saída"]] = "05:05";
+  atualizarMonitoramentoGPS();
+  ok("hora corrigida no Histórico", hora(H("KAA1A11")) === "05:05", hora(H("KAA1A11")));
+  ok("atraso recalculado no Histórico", H("KAA1A11")[8] === -55, H("KAA1A11")[8]);
+
+  // Saiu? = Não: antes o Histórico ficava com "Sim 05:30"
+  montarPlanilha([linhaVazia("KAA1A11", "PETROPOLIS")]);
+  atualizarMonitoramentoGPS();
+  progSheet.matriz[1][C["Saiu?"]] = "Não";
+  atualizarMonitoramentoGPS();
+  ok("Saiu? = Não chega no Histórico", H("KAA1A11")[6] === "Não", H("KAA1A11")[6]);
+  ok("sem a hora antiga no Histórico", hora(H("KAA1A11")) === "", hora(H("KAA1A11")));
+  atualizarMonitoramentoGPS();
+  ok("continua Não na rodada seguinte", H("KAA1A11")[6] === "Não", H("KAA1A11")[6]);
+
+  // placa com espaço antes (caso KVP4J14 de 07/10): a linha é lida e a
+  // correção chega no Histórico
+  const kvp = linhaVazia(" KVP4J14 [KKZ9D50]", "RIO DE JANEIRO - RUA DO TRIGO");
+  kvp[C["Saiu?"]] = "Sim"; kvp[C["Hora Saída"]] = "00:14"; kvp[C["Trava Manual"]] = "S";
+  montarPlanilha([kvp]);
+  atualizarMonitoramentoGPS();
+  ok("placa com espaço entra no Histórico", !!H("KVP4J14"), histSheet.matriz.slice(1).map((r) => r[1]).join(","));
+  ok("com a hora corrigida (00:14)", H("KVP4J14") && hora(H("KVP4J14")) === "00:14", H("KVP4J14") && hora(H("KVP4J14")));
+
+  // a proteção antiga continua para linha que o script controla: carimbo
+  // perdido (Programação limpa) não apaga a saída do Histórico
+  montarPlanilha([linhaVazia("KAA1A11", "PETROPOLIS")]);
+  atualizarMonitoramentoGPS();
+  ["Saiu?", "Hora Saída", "Data/Hora Saída"].forEach((c) => (progSheet.matriz[1][C[c]] = ""));
+  const logOriginal = LOGS.KAA1A11; LOGS.KAA1A11 = FICOU;
+  atualizarMonitoramentoGPS();
+  LOGS.KAA1A11 = logOriginal;
+  ok("sem correção manual, saída registrada não some do Histórico", H("KAA1A11")[6] === "Sim", H("KAA1A11")[6]);
+}
+
+console.log("\n7.2) Piloto GPS pelo celular: placa sem Eclipse");
+{
+  // Mesmo trajeto do KAA1A11 (na base, sai 05:30, segue viagem), mas vindo do
+  // celular: horário em ISO/UTC, velocidade em km/h, sem Geozone nem endereço.
+  const iso = (d, h, m) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m, 0).toISOString();
+  const pos = (d, h, m, lugar, vel) => ({ registrado_em: iso(d, h, m), lat: lugar.lat, lon: lugar.lon,
+    velocidade_kmh: vel, em_movimento: vel > 3 });
+  CELULAR.KCE1L11 = [
+    pos(D25, 22, 0, BASE, 0), pos(D26, 2, 0, BASE, 0), pos(D26, 5, 0, BASE, 0),
+    pos(D26, 5, 30, ESTRADA, 62), pos(D26, 6, 0, { lat: -22.5, lon: -43.7 }, 68),
+  ];
+
+  // sem as Propriedades o piloto fica desligado
+  montarPlanilha([linhaVazia("KCE1L11", "PETROPOLIS")]);
+  atualizarMonitoramentoGPS();
+  ok("desligado sem CELULAR_GPS_URL: não inventa saída", cel(2, "Saiu?") !== "Sim", cel(2, "Saiu?"));
+
+  props.set("CELULAR_GPS_URL", "https://exemplo.supabase.co/functions/v1/posicao/");
+  props.set("CELULAR_GPS_TOKEN", "LEITURA");
+  montarPlanilha([linhaVazia("KCE1L11", "PETROPOLIS"), linhaVazia("KAA1A11", "PETROPOLIS")]);
+  atualizarMonitoramentoGPS();
+  ok("saída detectada pelo celular (05:30)", cel(2, "Saiu?") === "Sim" && cel(2, "Hora Saída") === "05:30",
+    `${cel(2, "Saiu?")} ${cel(2, "Hora Saída")}`);
+  ok("status mostra que veio do celular", String(cel(2, "Status GPS")).indexOf("(celular)") !== -1, cel(2, "Status GPS"));
+  ok("placa do Eclipse continua vindo do Eclipse", cel(3, "Hora Saída") === "05:30" &&
+    String(cel(3, "Status GPS")).indexOf("celular") === -1, cel(3, "Status GPS"));
+
+  // token errado: não quebra a rodada, só não acha posição
+  props.set("CELULAR_GPS_TOKEN", "ERRADO");
+  montarPlanilha([linhaVazia("KCE1L11", "PETROPOLIS")]);
+  atualizarMonitoramentoGPS();
+  ok("token errado não quebra a rodada", cel(2, "Saiu?") !== "Sim", cel(2, "Saiu?"));
+  props.delete("CELULAR_GPS_URL"); props.delete("CELULAR_GPS_TOKEN");
 }
 
 console.log("\n8) Histórico grande: linhas antigas intocadas e custo limitado à janela");

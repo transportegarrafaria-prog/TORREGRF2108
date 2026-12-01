@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchGrfPayload, type GrfPayload } from "@/services/grfApi";
+import { fetchGrfPayload, type GrfEscolta, type GrfPayload } from "@/services/grfApi";
 import {
   buildAlerts,
+  buildEscoltaAlerts,
   buildHistorico,
   buildTimeline,
   buildVehicles,
@@ -16,6 +17,7 @@ export interface GrfLiveData {
   alerts: AlertItem[];
   timeline: TimelineEvent[];
   historico: HistoricoIndicador | null;
+  escolta: GrfEscolta | null;
   dataOperacional: string | null;
   atualizadoEm: string;
   loading: boolean;
@@ -56,7 +58,7 @@ export function useGrfLiveData(): GrfLiveData {
   }, [load]);
 
   const vehicles = payload ? buildVehicles(payload) : [];
-  const alerts = payload ? buildAlerts(vehicles, payload) : [];
+  const alerts = payload ? [...buildAlerts(vehicles, payload), ...buildEscoltaAlerts(payload)] : [];
   const timeline = payload ? buildTimeline(vehicles, payload) : [];
   const historico = payload ? buildHistorico(payload) : null;
 
@@ -73,6 +75,7 @@ export function useGrfLiveData(): GrfLiveData {
     alerts,
     timeline,
     historico,
+    escolta: payload?.escolta ?? null,
     dataOperacional: payload?.dataOperacional ?? null,
     atualizadoEm,
     loading,

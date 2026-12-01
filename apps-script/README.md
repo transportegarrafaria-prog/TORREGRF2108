@@ -40,6 +40,11 @@ naquele campo até virar o dia. O painel passa a mostrar o seu valor na
 atualização seguinte, e o atraso é recalculado em cima da hora que você
 escreveu.
 
+**O Histórico acompanha a correção na rodada seguinte**, inclusive
+"Saiu? = Não". A regra "saída registrada não some do Histórico" vale só para
+as linhas que o script controla. Espaço antes da placa não tira mais a linha
+do painel (era o que acontecia com `" KVP4J14"` em 07/10).
+
 A trava é **por campo**: corrigir a hora de saída de um transbordo não impede
 o script de detectar a chegada no ponto de apoio depois.
 

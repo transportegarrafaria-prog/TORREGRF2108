@@ -368,6 +368,25 @@ export function buildAlerts(vehicles: Vehicle[], payload: GrfPayload): AlertItem
   return alerts.sort((a, b) => order[a.categoria] - order[b.categoria]);
 }
 
+/** Caminhão parado no ponto da escolta além do limite: alerta para cobrar a escolta. */
+export function buildEscoltaAlerts(payload: GrfPayload): AlertItem[] {
+  const e = payload.escolta;
+  if (!e?.hoje?.length) return [];
+  const limite = num(e.limiteMin) ?? 60;
+  return e.hoje
+    .filter((i) => i.aguardando === true && (num(i.esperaMin) ?? 0) > limite)
+    .map((i) => {
+      const placa = normPlaca(i.placa);
+      return {
+        id: `${placa}-escolta`,
+        categoria: "Atencao" as const,
+        titulo: "Aguardando escolta",
+        placa,
+        detalhe: `No ponto de espera há ${fmtDur(num(i.esperaMin) ?? 0)} (desde ${horaDeIso(i.chegada) ?? "—"})`,
+      };
+    });
+}
+
 export function buildTimeline(vehicles: Vehicle[], payload: GrfPayload): TimelineEvent[] {
   const r = reguasDe(payload);
   const items: (TimelineEvent & { ts: number })[] = [];

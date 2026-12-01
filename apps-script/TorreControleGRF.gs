@@ -115,7 +115,8 @@ var TRANSBORDOS = [
   { nome: "Lagos",           destino: ["lagos", "sao pedro", "cabo frio", "aldeia"], lat: -22.83871, lon: -42.14206, raio: 400 },
   { nome: "Campos",          destino: ["campos", "goytacaz"],            lat: -21.71256, lon: -41.30403, raio: 400 },
   { nome: "Duque de Caxias", destino: ["duque de caxias", "caxias"],     lat: -22.68071, lon: -43.29568, raio: 400 },
-  { nome: "Angra",           destino: ["angra"],                         lat: -22.99707, lon: -44.23958, raio: 400 }
+  { nome: "Angra",           destino: ["angra"],                         lat: -22.99707, lon: -44.23958, raio: 400 },
+  { nome: "Olaria",          destino: ["Olaria"],        lat: -22.83826, lon: -43.26150, raio: 400},
 ];
 
 // Horário-limite de saída por destino — sempre a partir da GRF.
@@ -126,7 +127,7 @@ var HORARIO_LIMITE = [
   { match: ["barra mansa"],                               limite: "04:00" },
   { match: ["petropolis", "sapucaia"],                    limite: "06:00" },
   { match: ["tres rios", "paraiba do sul"],               limite: "07:00" },
-  { match: ["rio de janeiro", "penha", "caxias", "duque de caxias"], limite: "03:00" }
+  { match: ["rio de janeiro", "penha", "caxias", "duque de caxias","olaria"], limite: "03:00" }
 ];
 var HORARIO_LIMITE_PADRAO = "06:00";
 
@@ -574,7 +575,7 @@ function coletarProgramacao_(sheet, col, colTrava) {
       if (!linhaData || dataKey_(linhaData) !== dataAlvo) continue;
     }
 
-    var placaTexto = String(txt[r][col.placa - 1] || "").split(/[\s\[]/)[0];
+    var placaTexto = String(txt[r][col.placa - 1] || "").trim().split(/[\s\[]/)[0];
     var placa = normalizarPlaca_(placaTexto);
     if (!placaValida_(placa)) continue;
     if (vistos[placa]) continue;
@@ -783,7 +784,59 @@ function buscarEventosPlaca_(placa, transportadora, contexto) {
     }
   }
 
+  // Nenhuma conta do Eclipse respondeu: tenta o celular do motorista.
+  var celular = buscarEventosCelular_(placa);
+  if (celular.ok) return celular;
+
   return { ok: false, eventos: [], erro: ultimoErro };
+}
+
+/**
+ * PILOTO — GPS PELO CELULAR DO MOTORISTA (app Traccar Client).
+ *
+ * Usado só quando a placa não responde em nenhuma conta do Eclipse. As
+ * posições ficam no projeto Supabase "GRF-Monitoramento-GPS" (separado do
+ * Portal) e chegam aqui no mesmo formato dos eventos do Eclipse, então
+ * saída, chegada no PA, parada e mapa funcionam sem mudar mais nada.
+ *
+ * Fica DESLIGADO enquanto CELULAR_GPS_URL e CELULAR_GPS_TOKEN não estiverem
+ * nas Propriedades do script.
+ */
+function buscarEventosCelular_(placa) {
+  var props = PropertiesService.getScriptProperties();
+  var base = String(props.getProperty("CELULAR_GPS_URL") || "").trim().replace(/\/+$/, "");
+  var token = String(props.getProperty("CELULAR_GPS_TOKEN") || "").trim();
+  if (!base || !token) return { ok: false, eventos: [], erro: "" };
+
+  var alvo = normalizarPlaca_(placa);
+  try {
+    var resp = UrlFetchApp.fetch(base + "/" + token + "?horas=36&placas=" + encodeURIComponent(alvo),
+      { muteHttpExceptions: true });
+    if (resp.getResponseCode() !== 200) return { ok: false, eventos: [], erro: "Celular: HTTP " + resp.getResponseCode() };
+    var obj = JSON.parse(resp.getContentText());
+    var lista = (obj && obj.posicoes && obj.posicoes[alvo]) || [];
+    var convertidos = lista.map(function(p) {
+      var d = new Date(p.registrado_em);
+      var vel = p.velocidade_kmh === null || p.velocidade_kmh === undefined ? null : Number(p.velocidade_kmh);
+      var andando = (vel !== null && vel > GPS_STOP_SPEED_KMH) || p.em_movimento === true;
+      return {
+        Timestamp_date: Utilities.formatDate(d, GPS_TZ, "yyyy/MM/dd"),
+        Timestamp_time: Utilities.formatDate(d, GPS_TZ, "HH:mm:ss"),
+        GPSPoint_lat: p.lat,
+        GPSPoint_lon: p.lon,
+        Speed: vel === null ? "" : vel,
+        // "(celular)" no status mostra na planilha de onde veio a posição
+        StatusCode_desc: andando ? "Em Movimento (celular)" : "Parado (celular)",
+        Geozone: "",
+        Address: ""
+      };
+    });
+    var eventos = eventosDoJson_({ EventData: convertidos });
+    if (!eventos.length) return { ok: false, eventos: [], erro: "" };
+    return { ok: true, eventos: eventos, contaKey: "celular", contaNome: "Celular (Traccar)" };
+  } catch (e) {
+    return { ok: false, eventos: [], erro: "Celular: " + e.message };
+  }
 }
 
 
@@ -1263,7 +1316,10 @@ function sincronizarHistorico_(ss, registros) {
   function montarLinha(l, antiga) {
     var saiu = l.saiu, horaSaida = l.horaSaida, atrasoMin = l.atrasoMin;
     var chegou = l.chegou, horaChegada = l.horaChegada;
-    if (antiga) {
+    // Linha corrigida pela operação: o Histórico copia a Programação como
+    // está, inclusive "Saiu? = Não". A proteção abaixo fica só para as
+    // linhas que o script controla.
+    if (antiga && !l.manual) {
       // nunca apaga um registro de saída/chegada que já existia
       if (semAcento_(antiga[6]) === "sim" && String(antiga[7] || "") && saiu !== "Sim") {
         saiu = "Sim";
@@ -1394,7 +1450,8 @@ function atualizarMonitoramentoGPS() {
         dataOperacional: item.dataOperacional, placa: item.placa, transportadora: item.transportadora,
         destino: item.destino, tipo: item.tipo, horarioLimite: item.horarioLimite,
         saiu: saiu ? "Sim" : "Não", horaSaida: horaSaidaTexto, atrasoMin: atrasoMin, status: status,
-        chegou: item.transbordoCfg ? (chegou ? "Sim" : "Não") : "", horaChegada: horaChegadaTexto
+        chegou: item.transbordoCfg ? (chegou ? "Sim" : "Não") : "", horaChegada: horaChegadaTexto,
+        manual: !!(item.travaManual || item.edicaoManual)
       });
     });
 
@@ -1715,7 +1772,8 @@ function doGet(e) {
       dataOperacional: prog.dataAlvo,
       monitoramento: monitoramento,
       operacao: montarOperacaoDaProgramacao_(prog, monitoramento),
-      historico: montarHistoricoIndicador_(dias)
+      historico: montarHistoricoIndicador_(dias),
+      escolta: (function() { try { return typeof lerEscoltaPainel_ === "function" ? lerEscoltaPainel_() : null; } catch (x) { return null; } })()
     };
   } catch (err) {
     payload = { ok: false, servidor: new Date().toISOString(), erro: err.message };
